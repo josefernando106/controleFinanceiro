@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
-import { getAuthUser } from "@/lib/auth-server";
+import { getAuthUser, getRoleInfo } from "@/lib/auth-server";
 
 // GET /api/usuarios — lista os membros da família criados por este admin
 export async function GET(req: NextRequest) {
@@ -22,9 +22,10 @@ export async function GET(req: NextRequest) {
   }
 
   const usuarios = data.users
-    .filter(
-      (u) => u.user_metadata?.role === "membro" && u.user_metadata?.owner_id === auth.user.id
-    )
+    .filter((u) => {
+      const info = getRoleInfo(u);
+      return info.role === "membro" && info.ownerId === auth.user.id;
+    })
     .map((u) => ({
       id: u.id,
       name: u.user_metadata?.name ?? "",
@@ -69,7 +70,9 @@ export async function POST(req: NextRequest) {
     email,
     password,
     email_confirm: true,
-    user_metadata: { name, role: "membro", owner_id: auth.user.id },
+    user_metadata: { name },
+    // Papel e família em app_metadata: só a service role altera.
+    app_metadata: { role: "membro", owner_id: auth.user.id },
   });
 
   if (error) {

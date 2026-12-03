@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { MESES } from "@/lib/meses";
-import { formatDateBR, parseLocalDate } from "@/lib/dates";
+import { formatDateBR, parseLocalDate, todayLocalISO } from "@/lib/dates";
 
 type Transacao = {
   id: string;
@@ -14,6 +14,7 @@ type Transacao = {
   is_paid: boolean;
   data_vencimento: string;
   data_pagamento: string | null;
+  origem_id?: string | null; // preenchido nas ocorrências geradas de uma recorrência
 };
 
 const RECORRENCIAS = ["unica", "mensal", "semanal", "anual"];
@@ -28,7 +29,7 @@ const emptyForm = {
   descricao: "",
   valor: "",
   recorrencia: "unica",
-  data_vencimento: new Date().toISOString().slice(0, 10),
+  data_vencimento: todayLocalISO(),
   is_paid: false,
 };
 
@@ -53,7 +54,8 @@ export default function ReceitasPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await apiFetch("/api/transacoes");
+      // `ate` faz a API gerar as ocorrências recorrentes até o mês exibido
+      const res = await apiFetch(`/api/transacoes?ate=${ano}-${mes + 1}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       const todas: Transacao[] = data.transacoes ?? [];
@@ -67,11 +69,14 @@ export default function ReceitasPage() {
 
   useEffect(() => {
     load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mes, ano]);
 
   const anosDisponiveis = useMemo(() => {
-    const anos = new Set(receitas.map((r) => new Date(r.data_vencimento).getFullYear()));
+    // parseLocalDate: new Date("AAAA-01-01") cai em 31/12 do ano anterior no fuso do Brasil
+    const anos = new Set(receitas.map((r) => parseLocalDate(r.data_vencimento).getFullYear()));
     anos.add(new Date().getFullYear());
+    anos.add(new Date().getFullYear() + 1); // permite planejar o ano seguinte
     return Array.from(anos).sort((a, b) => b - a);
   }, [receitas]);
 
@@ -114,7 +119,7 @@ export default function ReceitasPage() {
         recorrencia: form.recorrencia,
         is_paid: form.is_paid,
         data_vencimento: form.data_vencimento,
-        data_pagamento: form.is_paid ? new Date().toISOString().slice(0, 10) : null,
+        data_pagamento: form.is_paid ? todayLocalISO() : null,
       };
       const res = await apiFetch(
         editingId ? `/api/transacoes/${editingId}` : "/api/transacoes",
@@ -319,7 +324,9 @@ export default function ReceitasPage() {
                     {formatDateBR(r.data_vencimento)}
                   </td>
                   <td className="px-5 py-3 text-zinc-500 dark:text-zinc-400">
-                    {RECORRENCIA_LABELS[r.recorrencia] || r.recorrencia}
+                    {r.origem_id
+                      ? "Recorrente"
+                      : RECORRENCIA_LABELS[r.recorrencia] || r.recorrencia}
                   </td>
                   <td className="px-5 py-3">
                     <span

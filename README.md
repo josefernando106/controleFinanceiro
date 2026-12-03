@@ -1,62 +1,74 @@
 <div align="center">
   <h1>💸 Controle Financeiro</h1>
-  <p>Aplicativo para gestão financeira pessoal e empresarial</p>
+  <p>Aplicativo de finanças pessoais para a família</p>
 </div>
 
 ---
 
-## 🚀 Tecnologias Utilizadas
+## 🚀 Tecnologias
 
-| Camada         | Ferramenta         |
-| -------------- | ------------------ |
-| Banco de Dados | Firebase, Power BI |
-| UI/UX          | Figma              |
-| Back-End       | Python             |
-| Front-End      | React JS           |
+| Camada                 | Ferramenta                                        |
+| ---------------------- | ------------------------------------------------- |
+| Front-end e API        | Next.js 16 (App Router), React 19, Tailwind CSS 4 |
+| Autenticação e banco   | Supabase (Auth + PostgreSQL)                      |
+| Hospedagem             | Vercel                                            |
 
----
-
-## 📱 Funcionalidades do Aplicativo
-
-1. **Tela de Login**
-2. **Entrada de Informações**
-   - Formulário para dados de recebimentos (pagamentos, diária, serviços)
-   - Formulário para saída de despesas por dia
-3. **Dashboard das Informações**
+Tudo fica em `controlefinanceiro/`: as telas em `app/` e a API em `app/api/`.
 
 ---
 
-## 🏗️ Sprints de Desenvolvimento (15 dias cada)
+## 🔄 Como funciona
 
-### Sprint 0
+- Quem se cadastra vira **admin** da própria família. O admin cria os demais
+  membros em **Usuários**. Todos da família veem e lançam os mesmos dados.
+- **Contas**: contas a pagar (despesas), com vencimento, categoria, status
+  pago/em aberto, recorrência e compra parcelada.
+- **Receitas**: entradas de dinheiro.
+- **Categorias**: nome + cor, para classificar os lançamentos.
+- **Dashboard**: receitas, despesas e saldo do mês/ano escolhido.
 
-- Desenho do sistema (Figma)
-- Criação do banco de dados
-- Conexão com serviços externos
+### Recorrência
 
-### Sprint 1
+Um lançamento **mensal**, **semanal** ou **anual** gera sozinho as ocorrências
+seguintes, cada uma como lançamento próprio (pode ser paga ou editada em
+separado). Elas são criadas quando o mês é aberto em qualquer tela, até no
+máximo 24 meses à frente. Excluir uma ocorrência não a recria.
 
-- Inicialização do projeto Next.js
-- Hospedagem do projeto (GitHub ou Vercel)
-- Inicialização do Backend (Python)
+### Segurança
 
-### Sprint 2
+- A API valida o token do Supabase em toda requisição e filtra pela família.
+- Papel (admin/membro) e família ficam em `app_metadata`, que só o servidor
+  altera. **Nunca** use `user_metadata` para permissões: o usuário pode editá-lo.
 
-- Desenvolvimento da primeira tela
-- Implementação da tela de login
+---
+
+## ⚙️ Como rodar
+
+1. Crie `controlefinanceiro/.env.local` a partir de `.env.example`
+   (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`).
+2. No Supabase (SQL Editor), execute as migrações de `controlefinanceiro/sql/`
+   em ordem. Leia os comentários da `002` antes de rodar.
+3. Rode:
+
+```bash
+cd controlefinanceiro
+npm install
+npm run dev   # http://localhost:3000
+```
+
+Na Vercel, configure as mesmas três variáveis de ambiente.
 
 ---
 
 ## 📋 Como Contribuir
 
-1. Faça um fork do projeto
-2. Crie uma branch com sua feature: `git checkout -b minha-feature`
-3. Faça commit das suas alterações: `git commit -m 'feat: minha nova feature'`
-4. Faça push para a sua branch: `git push origin minha-feature`
-5. Abra um Pull Request
+1. Crie uma branch: `git checkout -b minha-feature`
+2. Commit: `git commit -m 'feat: minha nova feature'`
+3. Push: `git push origin minha-feature`
+4. Abra um Pull Request
 
 ---
 
 ## 📄 Licença
 
-Este projeto está sob a licença MIT. Veja o arquivo LICENSE para mais detalhes.
+Este projeto está sob a licença MIT.

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { MESES } from "@/lib/meses";
-import { addMonthsClamped, formatDateBR, parseLocalDate } from "@/lib/dates";
+import { addMonthsClamped, formatDateBR, parseLocalDate, todayLocalISO } from "@/lib/dates";
 
 type Categoria = {
   id: string;
@@ -21,6 +21,7 @@ type Transacao = {
   data_vencimento: string;
   data_pagamento: string | null;
   categoria_id: string | null;
+  origem_id?: string | null; // preenchido nas ocorrências geradas de uma recorrência
 };
 
 const RECORRENCIAS = ["unica", "mensal", "semanal", "anual"];
@@ -35,7 +36,7 @@ const emptyForm = {
   descricao: "",
   valor: "",
   recorrencia: "unica",
-  data_vencimento: new Date().toISOString().slice(0, 10),
+  data_vencimento: todayLocalISO(),
   is_paid: false,
   categoria_id: "",
   parcelado: false,
@@ -65,7 +66,8 @@ export default function ContasPage() {
     setError("");
     try {
       const [transacoesRes, categoriasRes] = await Promise.all([
-        apiFetch("/api/transacoes"),
+        // `ate` faz a API gerar as ocorrências recorrentes até o mês exibido
+        apiFetch(`/api/transacoes?ate=${ano}-${mes + 1}`),
         apiFetch("/api/categorias"),
       ]);
       const transacoesData = await transacoesRes.json();
@@ -84,11 +86,13 @@ export default function ContasPage() {
 
   useEffect(() => {
     load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mes, ano]);
 
   const anosDisponiveis = useMemo(() => {
     const anos = new Set(contas.map((c) => parseLocalDate(c.data_vencimento).getFullYear()));
     anos.add(new Date().getFullYear());
+    anos.add(new Date().getFullYear() + 1); // permite planejar o ano seguinte
     return Array.from(anos).sort((a, b) => b - a);
   }, [contas]);
 
@@ -146,7 +150,7 @@ export default function ContasPage() {
             recorrencia: form.recorrencia,
             is_paid: form.is_paid,
             data_vencimento: form.data_vencimento,
-            data_pagamento: form.is_paid ? new Date().toISOString().slice(0, 10) : null,
+            data_pagamento: form.is_paid ? todayLocalISO() : null,
           }),
         });
         const data = await res.json();
@@ -176,7 +180,7 @@ export default function ContasPage() {
             recorrencia: form.recorrencia,
             is_paid: form.is_paid,
             data_vencimento: form.data_vencimento,
-            data_pagamento: form.is_paid ? new Date().toISOString().slice(0, 10) : null,
+            data_pagamento: form.is_paid ? todayLocalISO() : null,
           }),
         });
         const data = await res.json();
@@ -460,7 +464,9 @@ export default function ContasPage() {
                       {formatDateBR(conta.data_vencimento)}
                     </td>
                     <td className="px-5 py-3 text-zinc-500 dark:text-zinc-400">
-                      {RECORRENCIA_LABELS[conta.recorrencia] || conta.recorrencia}
+                      {conta.origem_id
+                        ? "Recorrente"
+                        : RECORRENCIA_LABELS[conta.recorrencia] || conta.recorrencia}
                     </td>
                     <td className="px-5 py-3">
                       <span

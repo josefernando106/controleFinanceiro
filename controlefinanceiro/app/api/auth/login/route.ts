@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase-server";
+import { getRoleInfo } from "@/lib/auth-server";
 
 export async function POST(req: NextRequest) {
   const { email, password } = await req.json();
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
       id: data.user.id,
       email: data.user.email,
       name: data.user.user_metadata?.name,
-      role: data.user.user_metadata?.role === "membro" ? "membro" : "admin",
+      role: getRoleInfo(data.user).role,
     },
     session: {
       access_token: data.session.access_token,
