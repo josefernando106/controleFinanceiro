@@ -32,7 +32,8 @@ export default function Dashboard() {
       setLoading(true);
       setError("");
       try {
-        const res = await apiFetch("/api/transacoes");
+        // `ate` faz a API gerar as ocorrências recorrentes até o mês exibido
+        const res = await apiFetch(`/api/transacoes?ate=${ano}-${mes + 1}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
         setTransacoes(data.transacoes ?? []);
@@ -43,11 +44,12 @@ export default function Dashboard() {
       }
     }
     load();
-  }, []);
+  }, [mes, ano]);
 
   const anosDisponiveis = useMemo(() => {
     const anos = new Set(transacoes.map((t) => parseLocalDate(t.data_vencimento).getFullYear()));
     anos.add(new Date().getFullYear());
+    anos.add(new Date().getFullYear() + 1); // permite planejar o ano seguinte
     return Array.from(anos).sort((a, b) => b - a);
   }, [transacoes]);
 
