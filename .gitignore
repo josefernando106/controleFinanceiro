@@ -1,0 +1,22 @@
+# Dependências e builds (em qualquer pasta)
+node_modules/
+.next/
+out/
+build/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Variáveis de ambiente: NUNCA versionar (só o exemplo)
+.env*
+!.env.example
+
+# Backend Express antigo (substituído pelas rotas em controlefinanceiro/app/api)
+controlefinanceiro_backend/
+
+# Vercel / sistema / logs
+.vercel
+.DS_Store
+Thumbs.db
+*.log
+*.pem
