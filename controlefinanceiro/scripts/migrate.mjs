@@ -30,7 +30,7 @@ try {
     process.exit(1);
   }
 } catch {
-  console.error(`DATABASE_URL não é uma URL válida (começa com "${url.slice(0, 12).replace(/[^\w:/.-]/g, "?")}…"). Esperado: postgresql://usuario:senha@host:porta/postgres`);
+  console.error("DATABASE_URL não é uma URL válida. Parece que só a senha foi colada; o valor deve ser a string inteira: postgresql://usuario:senha@host:porta/postgres");
   process.exit(1);
 }
 
