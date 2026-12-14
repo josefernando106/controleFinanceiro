@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { MESES } from "@/lib/meses";
-import { addMonthsClamped, formatDateBR, parseLocalDate } from "@/lib/dates";
+import { addMonthsClamped, formatDateBR, parseLocalDate, todayLocalISO } from "@/lib/dates";
 
 type Categoria = {
   id: string;
@@ -21,6 +21,7 @@ type Transacao = {
   data_vencimento: string;
   data_pagamento: string | null;
   categoria_id: string | null;
+  origem_id?: string | null; // preenchido nas ocorrências geradas de uma recorrência
 };
 
 const RECORRENCIAS = ["unica", "mensal", "semanal", "anual"];
@@ -35,7 +36,7 @@ const emptyForm = {
   descricao: "",
   valor: "",
   recorrencia: "unica",
-  data_vencimento: new Date().toISOString().slice(0, 10),
+  data_vencimento: todayLocalISO(),
   is_paid: false,
   categoria_id: "",
   parcelado: false,
@@ -65,7 +66,8 @@ export default function ContasPage() {
     setError("");
     try {
       const [transacoesRes, categoriasRes] = await Promise.all([
-        apiFetch("/api/transacoes"),
+        // `ate` faz a API gerar as ocorrências recorrentes até o mês exibido
+        apiFetch(`/api/transacoes?ate=${ano}-${mes + 1}`),
         apiFetch("/api/categorias"),
       ]);
       const transacoesData = await transacoesRes.json();
@@ -84,11 +86,13 @@ export default function ContasPage() {
 
   useEffect(() => {
     load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mes, ano]);
 
   const anosDisponiveis = useMemo(() => {
     const anos = new Set(contas.map((c) => parseLocalDate(c.data_vencimento).getFullYear()));
     anos.add(new Date().getFullYear());
+    anos.add(new Date().getFullYear() + 1); // permite planejar o ano seguinte
     return Array.from(anos).sort((a, b) => b - a);
   }, [contas]);
 
@@ -146,7 +150,7 @@ export default function ContasPage() {
             recorrencia: form.recorrencia,
             is_paid: form.is_paid,
             data_vencimento: form.data_vencimento,
-            data_pagamento: form.is_paid ? new Date().toISOString().slice(0, 10) : null,
+            data_pagamento: form.is_paid ? todayLocalISO() : null,
           }),
         });
         const data = await res.json();
@@ -176,7 +180,7 @@ export default function ContasPage() {
             recorrencia: form.recorrencia,
             is_paid: form.is_paid,
             data_vencimento: form.data_vencimento,
-            data_pagamento: form.is_paid ? new Date().toISOString().slice(0, 10) : null,
+            data_pagamento: form.is_paid ? todayLocalISO() : null,
           }),
         });
         const data = await res.json();
@@ -207,6 +211,31 @@ export default function ContasPage() {
     }
   }
 
+  // Marca/desmarca como paga sem abrir o formulário. Atualiza na hora e, se a
+  // API falhar, recarrega o estado real.
+  async function togglePaga(conta: Transacao) {
+    const paga = !conta.is_paid;
+    const dataPagamento = paga ? todayLocalISO() : null;
+    setContas((prev) =>
+      prev.map((c) =>
+        c.id === conta.id ? { ...c, is_paid: paga, data_pagamento: dataPagamento } : c
+      )
+    );
+    try {
+      const res = await apiFetch(`/api/transacoes/${conta.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ is_paid: paga, data_pagamento: dataPagamento }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao atualizar conta");
+      await load();
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -220,7 +249,7 @@ export default function ContasPage() {
           <select
             value={mes}
             onChange={(e) => setMes(Number(e.target.value))}
-            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
           >
             {MESES.map((m, i) => (
               <option key={m} value={i}>{m}</option>
@@ -229,7 +258,7 @@ export default function ContasPage() {
           <select
             value={ano}
             onChange={(e) => setAno(Number(e.target.value))}
-            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
           >
             {anosDisponiveis.map((a) => (
               <option key={a} value={a}>{a}</option>
@@ -237,7 +266,7 @@ export default function ContasPage() {
           </select>
           <button
             onClick={openNew}
-            className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+            className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700"
           >
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="h-4 w-4">
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
@@ -271,7 +300,7 @@ export default function ContasPage() {
                 value={form.descricao}
                 onChange={(e) => setForm({ ...form, descricao: e.target.value })}
                 placeholder="Ex: Aluguel, Energia, Cartão"
-                className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
               />
             </div>
             <div>
@@ -285,7 +314,7 @@ export default function ContasPage() {
                 min="0"
                 value={form.valor}
                 onChange={(e) => setForm({ ...form, valor: e.target.value })}
-                className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
               />
             </div>
             <div>
@@ -295,7 +324,7 @@ export default function ContasPage() {
               <select
                 value={form.categoria_id}
                 onChange={(e) => setForm({ ...form, categoria_id: e.target.value })}
-                className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
               >
                 <option value="">Sem categoria</option>
                 {categorias.map((c) => (
@@ -311,7 +340,7 @@ export default function ContasPage() {
                   type="checkbox"
                   checked={form.parcelado}
                   onChange={(e) => setForm({ ...form, parcelado: e.target.checked })}
-                  className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
+                  className="h-4 w-4 rounded border-zinc-300 text-brand-600 focus:ring-brand-500 dark:border-zinc-600"
                 />
                 <label htmlFor="parcelado" className="text-sm text-zinc-700 dark:text-zinc-300">
                   Compra parcelada
@@ -332,7 +361,7 @@ export default function ContasPage() {
                     step="1"
                     value={form.parcelas}
                     onChange={(e) => setForm({ ...form, parcelas: e.target.value })}
-                    className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                    className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
                   />
                 </div>
                 <div>
@@ -344,7 +373,7 @@ export default function ContasPage() {
                     type="date"
                     value={form.data_vencimento}
                     onChange={(e) => setForm({ ...form, data_vencimento: e.target.value })}
-                    className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                    className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
                   />
                   <p className="mt-1 text-xs text-zinc-400">
                     As demais parcelas repetem no mesmo dia dos meses seguintes.
@@ -360,7 +389,7 @@ export default function ContasPage() {
                   <select
                     value={form.recorrencia}
                     onChange={(e) => setForm({ ...form, recorrencia: e.target.value })}
-                    className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                    className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
                   >
                     {RECORRENCIAS.map((r) => (
                       <option key={r} value={r}>{RECORRENCIA_LABELS[r]}</option>
@@ -376,7 +405,7 @@ export default function ContasPage() {
                     type="date"
                     value={form.data_vencimento}
                     onChange={(e) => setForm({ ...form, data_vencimento: e.target.value })}
-                    className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                    className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
                   />
                 </div>
                 <div className="flex items-center gap-2 pt-6">
@@ -385,7 +414,7 @@ export default function ContasPage() {
                     type="checkbox"
                     checked={form.is_paid}
                     onChange={(e) => setForm({ ...form, is_paid: e.target.checked })}
-                    className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
+                    className="h-4 w-4 rounded border-zinc-300 text-brand-600 focus:ring-brand-500 dark:border-zinc-600"
                   />
                   <label htmlFor="is_paid" className="text-sm text-zinc-700 dark:text-zinc-300">
                     Já paga
@@ -398,7 +427,7 @@ export default function ContasPage() {
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
             >
               {saving ? "Salvando…" : "Salvar"}
             </button>
@@ -426,6 +455,7 @@ export default function ContasPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-zinc-50 text-xs uppercase text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
               <tr>
+                <th className="w-10 px-5 py-3 font-medium">Paga</th>
                 <th className="px-5 py-3 font-medium">Descrição</th>
                 <th className="px-5 py-3 font-medium">Categoria</th>
                 <th className="px-5 py-3 font-medium">Vencimento</th>
@@ -440,6 +470,15 @@ export default function ContasPage() {
                 const categoria = categoriaOf(conta.categoria_id);
                 return (
                   <tr key={conta.id}>
+                    <td className="px-5 py-3">
+                      <input
+                        type="checkbox"
+                        checked={conta.is_paid}
+                        onChange={() => togglePaga(conta)}
+                        aria-label={`Marcar ${conta.descricao} como paga`}
+                        className="h-5 w-5 cursor-pointer rounded border-zinc-300 accent-brand-600"
+                      />
+                    </td>
                     <td className="px-5 py-3 font-medium text-zinc-900 dark:text-zinc-50">
                       {conta.descricao}
                     </td>
@@ -460,7 +499,9 @@ export default function ContasPage() {
                       {formatDateBR(conta.data_vencimento)}
                     </td>
                     <td className="px-5 py-3 text-zinc-500 dark:text-zinc-400">
-                      {RECORRENCIA_LABELS[conta.recorrencia] || conta.recorrencia}
+                      {conta.origem_id
+                        ? "Recorrente"
+                        : RECORRENCIA_LABELS[conta.recorrencia] || conta.recorrencia}
                     </td>
                     <td className="px-5 py-3">
                       <span
@@ -479,7 +520,7 @@ export default function ContasPage() {
                     <td className="px-5 py-3 text-right">
                       <button
                         onClick={() => openEdit(conta)}
-                        className="mr-3 text-sm font-medium text-emerald-600 hover:text-emerald-700 dark:text-emerald-400"
+                        className="mr-3 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400"
                       >
                         Editar
                       </button>

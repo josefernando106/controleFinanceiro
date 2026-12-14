@@ -24,7 +24,7 @@ export async function PUT(
     .eq("id", id)
     .eq("user_id", getFamilyId(auth.user))
     .select()
-    .single();
+    .maybeSingle(); // sem linha → data null → 404 abaixo (com .single() virava erro 400)
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });

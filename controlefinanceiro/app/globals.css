@@ -1,8 +1,39 @@
 @import "tailwindcss";
 
+@theme {
+  /* Marca: roxo */
+  --color-brand-50: #f5f3ff;
+  --color-brand-100: #ede9fe;
+  --color-brand-200: #ddd6fe;
+  --color-brand-300: #c4b5fd;
+  --color-brand-400: #a78bfa;
+  --color-brand-500: #8b5cf6;
+  --color-brand-600: #7c3aed;
+  --color-brand-700: #6d28d9;
+  --color-brand-800: #5b21b6;
+  --color-brand-900: #4c1d95;
+  --color-brand-950: #2e1065;
+
+  /* Neutros: escala com tom azul-marinho (substitui o zinc padrão) */
+  --color-zinc-50: #f6f7fb;
+  --color-zinc-100: #eceef6;
+  --color-zinc-200: #dde0ee;
+  --color-zinc-300: #c3c8de;
+  --color-zinc-400: #8e95b5;
+  --color-zinc-500: #646b8f;
+  --color-zinc-600: #4a5173;
+  --color-zinc-700: #353b5a;
+  --color-zinc-800: #232845;
+  --color-zinc-900: #161a33;
+  --color-zinc-950: #0c0f24;
+
+  /* Fundo mais profundo do modo escuro */
+  --color-ink: #070a1a;
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #ece9fb;
+  --foreground: #161a33;
 }
 
 @theme inline {
@@ -14,8 +45,8 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: #070a1a;
+    --foreground: #eceef6;
   }
 }
 

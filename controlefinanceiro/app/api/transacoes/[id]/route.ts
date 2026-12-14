@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { getAuthUser, getFamilyId } from "@/lib/auth-server";
+import { RECORRENCIAS_VALIDAS, categoriaValida } from "@/lib/transacoes-server";
 
 export async function PUT(
   req: NextRequest,
@@ -23,6 +24,18 @@ export async function PUT(
     categoria_id,
   } = await req.json();
 
+  if (recorrencia != null && !RECORRENCIAS_VALIDAS.includes(recorrencia)) {
+    return NextResponse.json({ error: "Recorrência inválida" }, { status: 400 });
+  }
+
+  const familyId = getFamilyId(auth.user);
+
+  if (!(await categoriaValida(categoria_id, familyId))) {
+    return NextResponse.json({ error: "Categoria não encontrada" }, { status: 400 });
+  }
+
+  // Campos ausentes (undefined) não são enviados e ficam como estão.
+  // Antes, não mandar categoria_id apagava a categoria da transação.
   const { data, error } = await supabaseAdmin
     .from("transacoes")
     .update({
@@ -33,13 +46,13 @@ export async function PUT(
       is_paid,
       data_vencimento,
       data_pagamento,
-      categoria_id: categoria_id ?? null,
+      categoria_id: categoria_id === undefined ? undefined : categoria_id || null,
       updated_at: new Date().toISOString(),
     })
     .eq("id", id)
-    .eq("user_id", getFamilyId(auth.user))
+    .eq("user_id", familyId)
     .select()
-    .single();
+    .maybeSingle();
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
