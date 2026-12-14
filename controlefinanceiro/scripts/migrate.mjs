@@ -21,7 +21,20 @@ if (!url) {
   process.exit(1);
 }
 
-const client = new pg.Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
+// Diagnóstico sem expor a senha: mostra só o formato do que foi recebido.
+try {
+  const u = new URL(url.trim());
+  console.log(`Conectando em ${u.hostname}:${u.port || "5432"} como ${decodeURIComponent(u.username)} (protocolo ${u.protocol})`);
+  if (!/^postgres(ql)?:$/.test(u.protocol) || !u.hostname.includes(".")) {
+    console.error("DATABASE_URL com formato inesperado: esperado postgresql://usuario:senha@host:porta/postgres");
+    process.exit(1);
+  }
+} catch {
+  console.error(`DATABASE_URL não é uma URL válida (começa com "${url.slice(0, 12).replace(/[^\w:/.-]/g, "?")}…"). Esperado: postgresql://usuario:senha@host:porta/postgres`);
+  process.exit(1);
+}
+
+const client = new pg.Client({ connectionString: url.trim(), ssl: { rejectUnauthorized: false } });
 await client.connect();
 
 try {
