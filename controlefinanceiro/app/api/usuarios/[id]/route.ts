@@ -27,6 +27,17 @@ export async function DELETE(
     return NextResponse.json({ error: "Usuário não encontrado" }, { status: 404 });
   }
 
+  // Conta que já existia e foi vinculada: só sai da família, não é apagada.
+  if (target.user.app_metadata?.vinculado) {
+    const { error: desvincError } = await supabaseAdmin.auth.admin.updateUserById(id, {
+      app_metadata: { ...target.user.app_metadata, role: "admin", owner_id: null, vinculado: false },
+    });
+    if (desvincError) {
+      return NextResponse.json({ error: desvincError.message }, { status: 400 });
+    }
+    return new NextResponse(null, { status: 204 });
+  }
+
   const { error } = await supabaseAdmin.auth.admin.deleteUser(id);
 
   if (error) {
