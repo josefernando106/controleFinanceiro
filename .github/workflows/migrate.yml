@@ -1,0 +1,38 @@
+name: Migrações do banco
+
+# Aplica as migrações novas de controlefinanceiro/sql/ no Supabase sempre que
+# algo muda lá e vai para master ou homologacao. Também dá para rodar na mão
+# (Actions > Migrações do banco > Run workflow).
+on:
+  push:
+    branches: [master, homologacao]
+    paths:
+      - "controlefinanceiro/sql/**"
+      - "controlefinanceiro/scripts/migrate.mjs"
+      - ".github/workflows/migrate.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: migrate-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    # Cada branch usa o seu ambiente (e o seu banco): master -> production,
+    # homologacao -> homologacao. O segredo DATABASE_URL fica em cada ambiente.
+    environment: ${{ github.ref_name == 'master' && 'production' || 'homologacao' }}
+    defaults:
+      run:
+        working-directory: controlefinanceiro
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: controlefinanceiro/package-lock.json
+      - run: npm ci
+      - run: npm run migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

@@ -105,6 +105,21 @@ export default function ContasPage() {
     [contas, mes, ano]
   );
 
+  const grupos = useMemo(() => {
+    const parcelada = (c: Transacao) => /\(\d+\/\d+\)\s*$/.test(c.descricao);
+    const mensal = (c: Transacao) => !!c.origem_id || c.recorrencia !== "unica";
+    const ordenar = (l: Transacao[]) =>
+      [...l].sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento));
+    const parceladas = contasDoMes.filter((c) => !mensal(c) && parcelada(c));
+    const mensais = contasDoMes.filter(mensal);
+    const unicas = contasDoMes.filter((c) => !mensal(c) && !parcelada(c));
+    return [
+      { chave: "mensais", titulo: "Contas mensais", sub: "Fixas, repetem todo período", lista: ordenar(mensais) },
+      { chave: "parceladas", titulo: "Parceladas", sub: "Compras divididas em parcelas", lista: ordenar(parceladas) },
+      { chave: "unicas", titulo: "Únicas", sub: "Pagamentos avulsos", lista: ordenar(unicas) },
+    ].filter((g) => g.lista.length > 0);
+  }, [contasDoMes]);
+
   function categoriaOf(id: string | null) {
     return categorias.find((c) => c.id === id) || null;
   }
@@ -451,91 +466,111 @@ export default function ContasPage() {
           </p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-zinc-50 text-xs uppercase text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
-              <tr>
-                <th className="w-10 px-5 py-3 font-medium">Paga</th>
-                <th className="px-5 py-3 font-medium">Descrição</th>
-                <th className="px-5 py-3 font-medium">Categoria</th>
-                <th className="px-5 py-3 font-medium">Vencimento</th>
-                <th className="px-5 py-3 font-medium">Recorrência</th>
-                <th className="px-5 py-3 font-medium">Status</th>
-                <th className="px-5 py-3 text-right font-medium">Valor</th>
-                <th className="px-5 py-3"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100 bg-white dark:divide-zinc-900 dark:bg-zinc-950">
-              {contasDoMes.map((conta) => {
-                const categoria = categoriaOf(conta.categoria_id);
-                return (
-                  <tr key={conta.id}>
-                    <td className="px-5 py-3">
-                      <input
-                        type="checkbox"
-                        checked={conta.is_paid}
-                        onChange={() => togglePaga(conta)}
-                        aria-label={`Marcar ${conta.descricao} como paga`}
-                        className="h-5 w-5 cursor-pointer rounded border-zinc-300 accent-brand-600"
-                      />
-                    </td>
-                    <td className="px-5 py-3 font-medium text-zinc-900 dark:text-zinc-50">
-                      {conta.descricao}
-                    </td>
-                    <td className="px-5 py-3">
-                      {categoria ? (
-                        <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
-                          <span
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: categoria.cor || "#71717a" }}
-                          />
-                          {categoria.nome}
-                        </span>
-                      ) : (
-                        <span className="text-zinc-400">—</span>
-                      )}
-                    </td>
-                    <td className="px-5 py-3 text-zinc-500 dark:text-zinc-400">
-                      {formatDateBR(conta.data_vencimento)}
-                    </td>
-                    <td className="px-5 py-3 text-zinc-500 dark:text-zinc-400">
-                      {conta.origem_id
-                        ? "Recorrente"
-                        : RECORRENCIA_LABELS[conta.recorrencia] || conta.recorrencia}
-                    </td>
-                    <td className="px-5 py-3">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                          conta.is_paid
-                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"
-                            : "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400"
-                        }`}
-                      >
-                        {conta.is_paid ? "Paga" : "Em aberto"}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3 text-right font-semibold text-red-600 dark:text-red-400">
-                      {formatCurrency(Number(conta.valor))}
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      <button
-                        onClick={() => openEdit(conta)}
-                        className="mr-3 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400"
-                      >
-                        Editar
-                      </button>
-                      <button
-                        onClick={() => handleDelete(conta.id)}
-                        className="text-sm font-medium text-red-600 hover:text-red-700 dark:text-red-400"
-                      >
-                        Excluir
-                      </button>
-                    </td>
+        <div className="space-y-8">
+          {grupos.map((grupo) => (
+            <section key={grupo.chave} className="space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
+                    {grupo.titulo}{" "}
+                    <span className="text-sm font-normal text-zinc-500 dark:text-zinc-400">
+                      ({grupo.lista.length})
+                    </span>
+                  </h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{grupo.sub}</p>
+                </div>
+                <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+                  Total: {formatCurrency(grupo.lista.reduce((acc, c) => acc + Number(c.valor), 0))}
+                </p>
+              </div>
+            <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-zinc-50 text-xs uppercase text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
+                  <tr>
+                    <th className="w-10 px-5 py-3 font-medium">Paga</th>
+                    <th className="px-5 py-3 font-medium">Descrição</th>
+                    <th className="px-5 py-3 font-medium">Categoria</th>
+                    <th className="px-5 py-3 font-medium">Vencimento</th>
+                    <th className="px-5 py-3 font-medium">Recorrência</th>
+                    <th className="px-5 py-3 font-medium">Status</th>
+                    <th className="px-5 py-3 text-right font-medium">Valor</th>
+                    <th className="px-5 py-3"></th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 bg-white dark:divide-zinc-900 dark:bg-zinc-950">
+                  {grupo.lista.map((conta) => {
+                    const categoria = categoriaOf(conta.categoria_id);
+                    return (
+                      <tr key={conta.id}>
+                        <td className="px-5 py-3">
+                          <input
+                            type="checkbox"
+                            checked={conta.is_paid}
+                            onChange={() => togglePaga(conta)}
+                            aria-label={`Marcar ${conta.descricao} como paga`}
+                            className="h-5 w-5 cursor-pointer rounded border-zinc-300 accent-brand-600"
+                          />
+                        </td>
+                        <td className="px-5 py-3 font-medium text-zinc-900 dark:text-zinc-50">
+                          {conta.descricao}
+                        </td>
+                        <td className="px-5 py-3">
+                          {categoria ? (
+                            <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+                              <span
+                                className="h-2.5 w-2.5 rounded-full"
+                                style={{ backgroundColor: categoria.cor || "#71717a" }}
+                              />
+                              {categoria.nome}
+                            </span>
+                          ) : (
+                            <span className="text-zinc-400">—</span>
+                          )}
+                        </td>
+                        <td className="px-5 py-3 text-zinc-500 dark:text-zinc-400">
+                          {formatDateBR(conta.data_vencimento)}
+                        </td>
+                        <td className="px-5 py-3 text-zinc-500 dark:text-zinc-400">
+                          {conta.origem_id
+                            ? "Recorrente"
+                            : RECORRENCIA_LABELS[conta.recorrencia] || conta.recorrencia}
+                        </td>
+                        <td className="px-5 py-3">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                              conta.is_paid
+                                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"
+                                : "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400"
+                            }`}
+                          >
+                            {conta.is_paid ? "Paga" : "Em aberto"}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3 text-right font-semibold text-red-600 dark:text-red-400">
+                          {formatCurrency(Number(conta.valor))}
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          <button
+                            onClick={() => openEdit(conta)}
+                            className="mr-3 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400"
+                          >
+                            Editar
+                          </button>
+                          <button
+                            onClick={() => handleDelete(conta.id)}
+                            className="text-sm font-medium text-red-600 hover:text-red-700 dark:text-red-400"
+                          >
+                            Excluir
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            </section>
+          ))}
         </div>
       )}
     </div>
