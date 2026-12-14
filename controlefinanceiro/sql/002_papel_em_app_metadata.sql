@@ -1,3 +1,4 @@
+-- @manual — NÃO roda automático: confira a lista do passo 1 antes de migrar.
 -- Migração 002 — mover papel/família de user_metadata para app_metadata
 -- Rodar no Supabase: Dashboard > SQL Editor.
 --

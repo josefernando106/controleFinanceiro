@@ -46,8 +46,11 @@ máximo 24 meses à frente. Excluir uma ocorrência não a recria.
 
 1. Crie `controlefinanceiro/.env.local` a partir de `.env.example`
    (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`).
-2. No Supabase (SQL Editor), execute as migrações de `controlefinanceiro/sql/`
-   em ordem. Leia os comentários da `002` antes de rodar.
+2. Migrações: rodam sozinhas no GitHub Actions a cada push em `master`/`homologacao`
+   que mexa em `controlefinanceiro/sql/` (veja `.github/workflows/migrate.yml`).
+   Localmente: `DATABASE_URL=... npm run migrate`. A `002` é manual (`-- @manual`):
+   leia os comentários e rode no SQL Editor. Para mudar o banco, crie um arquivo
+   novo (`004_...sql`); nunca edite um já aplicado.
 3. Rode:
 
 ```bash
