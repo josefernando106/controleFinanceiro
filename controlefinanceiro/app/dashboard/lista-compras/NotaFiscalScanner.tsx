@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import jsQR from "jsqr";
 import { apiFetch } from "@/lib/api";
 
 type ItemNota = { nome: string; quantidade: string | null; valor: number | null };
@@ -10,9 +11,29 @@ type Nota = { loja: string | null; itens: ItemNota[] };
 type BarcodeDetectorLike = { detect(src: ImageBitmapSource): Promise<{ rawValue: string }[]> };
 type BarcodeDetectorCtor = new (opts: { formats: string[] }) => BarcodeDetectorLike;
 
-function criarDetector(): BarcodeDetectorLike | null {
+// Lê um QR Code de um vídeo ou imagem: BarcodeDetector quando existe, jsQR como alternativa.
+async function lerQr(src: HTMLVideoElement | ImageBitmap): Promise<string | null> {
   const Ctor = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
-  return Ctor ? new Ctor({ formats: ["qr_code"] }) : null;
+  if (Ctor) {
+    try {
+      const codes = await new Ctor({ formats: ["qr_code"] }).detect(src);
+      if (codes[0]?.rawValue) return codes[0].rawValue;
+    } catch {
+      // cai para o jsQR
+    }
+  }
+  const w = src instanceof HTMLVideoElement ? src.videoWidth : src.width;
+  const h = src instanceof HTMLVideoElement ? src.videoHeight : src.height;
+  if (!w || !h) return null;
+  const scale = Math.min(1, 1280 / Math.max(w, h));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return jsQR(img.data, img.width, img.height, { inversionAttempts: "attemptBoth" })?.data ?? null;
 }
 
 function formatCurrency(value: number) {
@@ -39,9 +60,7 @@ export default function NotaFiscalScanner({ onImported }: { onImported: () => vo
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    setCameraOk(
-      "BarcodeDetector" in window && !!navigator.mediaDevices?.getUserMedia
-    );
+    setCameraOk(!!navigator.mediaDevices?.getUserMedia);
   }, []);
 
   async function buscarNota(url: string) {
@@ -66,7 +85,6 @@ export default function NotaFiscalScanner({ onImported }: { onImported: () => vo
   // Câmera: lê o QR Code em loop até achar um.
   useEffect(() => {
     if (!scanning) return;
-    const detector = criarDetector();
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setInterval> | null = null;
     let cancelled = false;
@@ -82,14 +100,18 @@ export default function NotaFiscalScanner({ onImported }: { onImported: () => vo
         }
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
+        let busy = false;
         timer = setInterval(async () => {
-          if (!detector || !videoRef.current) return;
-          const codes = await detector.detect(videoRef.current).catch(() => []);
-          if (codes[0]?.rawValue) {
+          if (busy || cancelled || !videoRef.current) return;
+          busy = true;
+          const code = await lerQr(videoRef.current).catch(() => null);
+          busy = false;
+          if (code && !cancelled) {
+            cancelled = true;
             setScanning(false);
-            buscarNota(codes[0].rawValue);
+            buscarNota(code);
           }
-        }, 400);
+        }, 300);
       } catch {
         setScanning(false);
         setError("Não consegui acessar a câmera. Cole o link do QR Code abaixo.");
@@ -106,15 +128,10 @@ export default function NotaFiscalScanner({ onImported }: { onImported: () => vo
   async function lerImagem(file: File | undefined) {
     if (!file) return;
     setError("");
-    const detector = criarDetector();
-    if (!detector) {
-      setError("Este navegador não lê QR Code de imagem. Cole o link do QR Code abaixo.");
-      return;
-    }
     try {
-      const codes = await detector.detect(await createImageBitmap(file));
-      if (!codes[0]?.rawValue) throw new Error();
-      await buscarNota(codes[0].rawValue);
+      const code = await lerQr(await createImageBitmap(file));
+      if (!code) throw new Error();
+      await buscarNota(code);
     } catch {
       setError("Não encontrei um QR Code nessa imagem.");
     }
@@ -243,7 +260,7 @@ export default function NotaFiscalScanner({ onImported }: { onImported: () => vo
           </form>
           {!cameraOk && (
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              A câmera exige Chrome/Edge (Android ou desktop) e conexão HTTPS.
+              A câmera exige conexão HTTPS (ou localhost).
             </p>
           )}
         </>
