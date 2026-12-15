@@ -36,6 +36,8 @@ const emptyForm = {
   data_vencimento: todayLocalISO(),
   is_paid: false,
   categoria_id: "",
+  recorrente: false, // editando um lançamento que faz parte de uma recorrência
+  aplicarSeguintes: true,
 };
 
 function formatCurrency(value: number) {
@@ -121,6 +123,8 @@ export default function ReceitasPage() {
       data_vencimento: t.data_vencimento.slice(0, 10),
       is_paid: t.is_paid,
       categoria_id: t.categoria_id || "",
+      recorrente: !!t.origem_id || ["mensal", "semanal", "anual", "sempre"].includes(t.recorrencia),
+      aplicarSeguintes: true,
     });
     setShowForm(true);
   }
@@ -139,6 +143,7 @@ export default function ReceitasPage() {
         data_vencimento: form.data_vencimento,
         data_pagamento: form.is_paid ? todayLocalISO() : null,
         categoria_id: form.categoria_id || null,
+        aplicar_seguintes: !!editingId && form.recorrente && form.aplicarSeguintes,
       };
       const res = await apiFetch(
         editingId ? `/api/transacoes/${editingId}` : "/api/transacoes",
@@ -341,6 +346,20 @@ export default function ReceitasPage() {
                 </p>
               )}
             </div>
+            {editingId && form.recorrente && (
+              <div className="sm:col-span-2 flex items-center gap-2">
+                <input
+                  id="aplicar_seguintes"
+                  type="checkbox"
+                  checked={form.aplicarSeguintes}
+                  onChange={(e) => setForm({ ...form, aplicarSeguintes: e.target.checked })}
+                  className="h-4 w-4 rounded border-zinc-300 text-brand-600 focus:ring-brand-500 dark:border-zinc-600"
+                />
+                <label htmlFor="aplicar_seguintes" className="text-sm text-zinc-700 dark:text-zinc-300">
+                  Aplicar valor, descrição e categoria a este e aos próximos lançamentos em aberto
+                </label>
+              </div>
+            )}
             <div className="flex items-center gap-2 pt-6">
               <input
                 id="is_paid"

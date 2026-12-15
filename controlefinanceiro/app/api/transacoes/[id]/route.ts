@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { getAuthUser, getFamilyId } from "@/lib/auth-server";
-import { RECORRENCIAS_VALIDAS, categoriaValida } from "@/lib/transacoes-server";
+import {
+  RECORRENCIAS_VALIDAS,
+  aplicarAosSeguintes,
+  categoriaValida,
+} from "@/lib/transacoes-server";
 
 export async function PUT(
   req: NextRequest,
@@ -22,6 +26,7 @@ export async function PUT(
     data_vencimento,
     data_pagamento,
     categoria_id,
+    aplicar_seguintes,
   } = await req.json();
 
   if (recorrencia != null && !RECORRENCIAS_VALIDAS.includes(recorrencia)) {
@@ -60,6 +65,24 @@ export async function PUT(
 
   if (!data) {
     return NextResponse.json({ error: "Transação não encontrada" }, { status: 404 });
+  }
+
+  // "Este e os próximos": leva valor/descrição/categoria para as ocorrências seguintes
+  // da mesma recorrência e passa a usar este lançamento como base das próximas.
+  if (aplicar_seguintes === true) {
+    try {
+      await aplicarAosSeguintes(familyId, data, {
+        valor,
+        descricao,
+        categoria_id: categoria_id === undefined ? undefined : categoria_id || null,
+      });
+    } catch (err) {
+      console.error("[transacoes] falha ao aplicar aos seguintes:", err);
+      return NextResponse.json(
+        { error: "Salvei este lançamento, mas não consegui atualizar os próximos." },
+        { status: 500 }
+      );
+    }
   }
 
   return NextResponse.json({ transacao: data });

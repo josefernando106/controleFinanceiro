@@ -41,6 +41,8 @@ const emptyForm = {
   categoria_id: "",
   parcelado: false,
   parcelas: "2",
+  recorrente: false, // editando um lançamento que faz parte de uma recorrência
+  aplicarSeguintes: true,
 };
 
 function formatCurrency(value: number) {
@@ -141,6 +143,8 @@ export default function ContasPage() {
       categoria_id: t.categoria_id || "",
       parcelado: false,
       parcelas: "2",
+      recorrente: !!t.origem_id || ["mensal", "semanal", "anual", "sempre"].includes(t.recorrencia),
+      aplicarSeguintes: true,
     });
     setShowForm(true);
   }
@@ -166,6 +170,7 @@ export default function ContasPage() {
             is_paid: form.is_paid,
             data_vencimento: form.data_vencimento,
             data_pagamento: form.is_paid ? todayLocalISO() : null,
+            aplicar_seguintes: form.recorrente && form.aplicarSeguintes,
           }),
         });
         const data = await res.json();
@@ -348,6 +353,20 @@ export default function ContasPage() {
               </select>
             </div>
 
+            {editingId && form.recorrente && (
+              <div className="sm:col-span-2 flex items-center gap-2">
+                <input
+                  id="aplicar_seguintes"
+                  type="checkbox"
+                  checked={form.aplicarSeguintes}
+                  onChange={(e) => setForm({ ...form, aplicarSeguintes: e.target.checked })}
+                  className="h-4 w-4 rounded border-zinc-300 text-brand-600 focus:ring-brand-500 dark:border-zinc-600"
+                />
+                <label htmlFor="aplicar_seguintes" className="text-sm text-zinc-700 dark:text-zinc-300">
+                  Aplicar valor, descrição e categoria a este e aos próximos lançamentos em aberto
+                </label>
+              </div>
+            )}
             {!editingId && (
               <div className="sm:col-span-2 flex items-center gap-2">
                 <input
