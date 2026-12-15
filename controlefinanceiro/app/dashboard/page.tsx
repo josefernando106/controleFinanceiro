@@ -169,6 +169,8 @@ export default function Dashboard() {
   const pago = soma(periodo.filter((t) => t.tipo === "despesa" && t.is_paid));
   const aReceber = totalReceitas - recebido;
   const aPagar = totalDespesas - pago;
+  const contasEmAberto = periodo.filter((t) => t.tipo === "despesa" && !t.is_paid).length;
+  const tudoPago = aPagar < 0.005;
   // Saldo atual = o que já entrou menos o que já saiu; previsto = tudo do mês.
   const saldoAtual = recebido - pago;
   const saldoPrevisto = totalReceitas - totalDespesas;
@@ -325,7 +327,7 @@ export default function Dashboard() {
       ) : (
         <>
           {/* Saldos: o que já aconteceu x o que está previsto */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
               <p className="text-sm text-zinc-500 dark:text-zinc-400">Saldo atual</p>
               <p
@@ -354,6 +356,23 @@ export default function Dashboard() {
               </p>
               <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                 Se tudo for recebido e pago
+              </p>
+            </div>
+            <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">Contas que faltam pagar</p>
+              <p
+                className={`mt-1 text-2xl font-bold ${
+                  tudoPago
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-red-600 dark:text-red-400"
+                }`}
+              >
+                {formatCurrency(tudoPago ? 0 : aPagar)}
+              </p>
+              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                {tudoPago
+                  ? `Tudo pago ${visao === "anual" ? "no ano" : "no mês"}`
+                  : `${contasEmAberto} ${contasEmAberto === 1 ? "conta em aberto" : "contas em aberto"}`}
               </p>
             </div>
             <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
