@@ -10,6 +10,7 @@ type Item = {
   quantidade: string | null;
   valor_estimado: number | string | null;
   comprado: boolean;
+  data_compra: string | null; // AAAA-MM-DD
 };
 
 const emptyForm = { nome: "", quantidade: "", valor_estimado: "" };
@@ -21,6 +22,38 @@ function formatCurrency(value: number) {
 function toNumber(value: Item["valor_estimado"]): number {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
+}
+
+const MS_DIA = 86400000;
+
+// "2026-12-06" -> "06/12/2026" (sem passar por Date, para não deslocar o fuso).
+function formatData(iso: string) {
+  const [a, m, d] = iso.split("-");
+  return `${d}/${m}/${a}`;
+}
+
+function diasEntre(deIso: string, ateIso: string) {
+  return Math.round((Date.parse(ateIso) - Date.parse(deIso)) / MS_DIA);
+}
+
+function hojeIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function textoDias(n: number) {
+  if (n <= 0) return "hoje";
+  return n === 1 ? "há 1 dia" : `há ${n} dias`;
+}
+
+// Mesma chave para "Arroz  Tio João" e "arroz tio joao".
+function chaveProduto(nome: string) {
+  return nome
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 const inputClass =
@@ -130,7 +163,7 @@ export default function ListaComprasPage() {
   }
 
   async function limparComprados() {
-    if (!confirm("Remover todos os itens já comprados?")) return;
+    if (!confirm("Remover todos os itens já comprados? Isso também apaga o histórico de datas de compra.")) return;
     setError("");
     try {
       const res = await apiFetch("/api/lista-compras", { method: "DELETE" });
@@ -149,7 +182,42 @@ export default function ListaComprasPage() {
   const totalPendente = pendentes.reduce((s, i) => s + toNumber(i.valor_estimado), 0);
   const totalComprado = comprados.reduce((s, i) => s + toNumber(i.valor_estimado), 0);
 
+  // Datas distintas de compra de cada produto, da mais antiga para a mais nova.
+  const datasPorProduto = new Map<string, string[]>();
+  for (const i of comprados) {
+    if (!i.data_compra) continue;
+    const k = chaveProduto(i.nome);
+    const lista = datasPorProduto.get(k) ?? [];
+    if (!lista.includes(i.data_compra)) lista.push(i.data_compra);
+    datasPorProduto.set(k, lista);
+  }
+  for (const lista of datasPorProduto.values()) lista.sort();
+
+  // Compras agrupadas por dia, da mais recente para a mais antiga; sem data por último.
+  const grupos = new Map<string, Item[]>();
+  for (const i of comprados) {
+    const k = i.data_compra ?? "";
+    grupos.set(k, [...(grupos.get(k) ?? []), i]);
+  }
+  const gruposOrdenados = [...grupos.entries()].sort(([a], [b]) => {
+    if (!a) return 1;
+    if (!b) return -1;
+    return b.localeCompare(a);
+  });
+  const hoje = hojeIso();
+
+  // "Anterior: 20/11/2026 · durou 16 dias" para itens comprados mais de uma vez.
+  function historicoItem(item: Item): string | null {
+    if (!item.data_compra) return null;
+    const datas = datasPorProduto.get(chaveProduto(item.nome)) ?? [];
+    const idx = datas.indexOf(item.data_compra);
+    if (idx <= 0) return "Primeira compra registrada";
+    const anterior = datas[idx - 1];
+    return `Compra anterior: ${formatData(anterior)} · ${diasEntre(anterior, item.data_compra)} dias depois`;
+  }
+
   function renderItem(item: Item) {
+    const historico = item.comprado ? historicoItem(item) : null;
     return (
       <li
         key={item.id}
@@ -174,6 +242,9 @@ export default function ListaComprasPage() {
           </p>
           {item.quantidade && (
             <p className="text-xs text-zinc-500 dark:text-zinc-400">{item.quantidade}</p>
+          )}
+          {historico && (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">{historico}</p>
           )}
         </div>
         {item.valor_estimado != null && (
@@ -327,9 +398,43 @@ export default function ListaComprasPage() {
                   </span>
                 )}
               </div>
-              <ul className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-950">
-                {comprados.map(renderItem)}
-              </ul>
+              <div className="space-y-2">
+                {gruposOrdenados.map(([data, lista], idx) => {
+                  const total = lista.reduce((t, i) => t + toNumber(i.valor_estimado), 0);
+                  return (
+                    <details
+                      key={data || "sem-data"}
+                      open={idx === 0}
+                      className="group rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950"
+                    >
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+                        <div>
+                          <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                            {data ? formatData(data) : "Sem data"}
+                          </p>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                            {data ? `${textoDias(diasEntre(data, hoje))} · ` : ""}
+                            {lista.length} {lista.length === 1 ? "item" : "itens"}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          {total > 0 && (
+                            <span className="text-sm tabular-nums text-zinc-700 dark:text-zinc-300">
+                              {formatCurrency(total)}
+                            </span>
+                          )}
+                          <span aria-hidden className="text-zinc-400 transition-transform group-open:rotate-180">
+                            ▾
+                          </span>
+                        </div>
+                      </summary>
+                      <ul className="divide-y divide-zinc-200 border-t border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+                        {lista.map(renderItem)}
+                      </ul>
+                    </details>
+                  );
+                })}
+              </div>
             </section>
           )}
         </div>
