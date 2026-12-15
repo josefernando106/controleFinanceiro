@@ -13,8 +13,25 @@ export type ItemNota = {
 
 export type NotaLida = {
   loja: string | null;
+  /** Data da compra (emissão) em AAAA-MM-DD, ou null se não achou. */
+  data: string | null;
   itens: ItemNota[];
 };
+
+/** Procura a data de emissão no HTML ("Emissão: 06/12/2026 18:19:09"). */
+export function lerDataEmissao(html: string): string | null {
+  const texto = decodeHtml(html);
+  const m =
+    texto.match(/Emiss[ãa]o[^0-9]{0,40}(\d{2})\/(\d{2})\/(\d{4})/i) ??
+    texto.match(/(\d{2})\/(\d{2})\/(\d{4})\s+\d{2}:\d{2}/);
+  if (!m) return null;
+  const [, dd, mm, aaaa] = m;
+  const d = new Date(Number(aaaa), Number(mm) - 1, Number(dd));
+  if (d.getFullYear() !== Number(aaaa) || d.getMonth() !== Number(mm) - 1 || d.getDate() !== Number(dd)) {
+    return null;
+  }
+  return `${aaaa}-${mm}-${dd}`;
+}
 
 /**
  * Só aceitamos links de portais do governo (*.gov.br). Isso evita que a rota
@@ -99,7 +116,7 @@ export function lerNotaHtml(html: string): NotaLida {
     itens.push({ nome, quantidade, valor });
   }
 
-  return { loja, itens };
+  return { loja, data: lerDataEmissao(html), itens };
 }
 
 /** Decodifica o corpo respeitando o charset (as SEFAZ misturam UTF-8 e ISO-8859-1). */

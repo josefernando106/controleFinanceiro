@@ -16,6 +16,7 @@ export async function POST(req: NextRequest) {
   const { url: raw } = await req.json().catch(() => ({ url: null }));
   let url = typeof raw === "string" ? validarUrlNfce(raw) : null;
   if (!url) {
+    console.warn("[nfce] URL rejeitada:", typeof raw === "string" ? raw.slice(0, 200) : raw);
     return NextResponse.json(
       { error: "Esse QR Code não parece ser de uma nota fiscal (NFC-e)." },
       { status: 400 }
@@ -34,6 +35,7 @@ export async function POST(req: NextRequest) {
           Accept: "text/html,application/xhtml+xml",
         },
       });
+      console.log("[nfce] fetch", { salto: i, host: url.hostname, path: url.pathname, status: res.status });
       const location = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && location) {
         const next = validarUrlNfce(new URL(location, url).toString());
@@ -63,6 +65,7 @@ export async function POST(req: NextRequest) {
 
     const nota = lerNotaHtml(decodificarCorpo(buf, res.headers.get("content-type")));
     if (nota.itens.length === 0) {
+      console.warn("[nfce] 0 itens lidos. Início do HTML:", decodificarCorpo(buf, res.headers.get("content-type")).slice(0, 500));
       return NextResponse.json(
         {
           error:
@@ -73,7 +76,8 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(nota);
-  } catch {
+  } catch (err) {
+    console.error("[nfce] erro ao acessar a SEFAZ:", err);
     return NextResponse.json(
       { error: "Não foi possível acessar o site da SEFAZ. Tente novamente." },
       { status: 502 }
