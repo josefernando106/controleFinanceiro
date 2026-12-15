@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { MESES } from "@/lib/meses";
 import { formatDateBR, parseLocalDate } from "@/lib/dates";
@@ -15,10 +15,34 @@ type Transacao = {
   categoria_id: string | null;
 };
 
+type MovimentoPoupanca = { tipo: "deposito" | "retirada"; valor: number | string; data: string };
+
 type Categoria = { id: string; nome: string; cor: string | null };
 
 function formatCurrency(value: number) {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+function agruparPorCategoria(
+periodo: Transacao[],
+categorias: Categoria[],
+tipo: "receita" | "despesa"
+) {
+  const mapa = new Map<string, { nome: string; cor: string; receita: number; despesa: number }>();
+  for (const t of periodo) {
+    if (t.tipo !== tipo) continue;
+    const cat = categorias.find((c) => c.id === t.categoria_id);
+    const chave = cat ? cat.id : "sem";
+    const item = mapa.get(chave) ?? {
+      nome: cat ? cat.nome : "Sem categoria",
+      cor: cat?.cor || "#8e95b5",
+      receita: 0,
+      despesa: 0,
+    };
+    item[t.tipo] += Number(t.valor);
+    mapa.set(chave, item);
+  }
+  return Array.from(mapa.values()).sort((a, b) => b[tipo] - a[tipo]);
 }
 
 export default function Dashboard() {
@@ -26,6 +50,10 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [categorias, setCategorias] = useState<Categoria[]>([]);
+  const [poupanca, setPoupanca] = useState<{ saldo: number; movimentos: MovimentoPoupanca[] }>({
+    saldo: 0,
+    movimentos: [],
+  });
   const [visao, setVisao] = useState<"mensal" | "anual">("mensal");
   const [filtroTipo, setFiltroTipo] = useState<"todos" | "receita" | "despesa">("todos");
   const [filtroCategoria, setFiltroCategoria] = useState("");
@@ -40,14 +68,19 @@ export default function Dashboard() {
       setError("");
       try {
         // `ate` faz a API gerar as ocorrências recorrentes até o mês exibido
-        const [res, catRes] = await Promise.all([
+        const [res, catRes, poupRes] = await Promise.all([
           apiFetch(`/api/transacoes?ate=${ano}-${visao === "anual" ? 12 : mes + 1}`),
           apiFetch("/api/categorias"),
+          apiFetch("/api/poupanca"),
         ]);
         const data = await res.json();
         const catData = await catRes.json();
         if (!res.ok) throw new Error(data.error);
         setTransacoes(data.transacoes ?? []);
+        if (poupRes.ok) {
+          const p = await poupRes.json();
+          setPoupanca({ saldo: Number(p.saldo) || 0, movimentos: p.movimentos ?? [] });
+        }
         setCategorias(catRes.ok ? (catData.categorias ?? []) : []);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Erro ao carregar dados");
@@ -88,24 +121,24 @@ export default function Dashboard() {
   );
   const rotuloPeriodo = visao === "anual" ? String(ano) : `${MESES[mes]}/${ano}`;
 
-  const porCategoria = useMemo(() => {
-    const mapa = new Map<string, { nome: string; cor: string; receita: number; despesa: number }>();
-    for (const t of periodo) {
-      const cat = categorias.find((c) => c.id === t.categoria_id);
-      const chave = cat ? cat.id : "sem";
-      const item = mapa.get(chave) ?? {
-        nome: cat ? cat.nome : "Sem categoria",
-        cor: cat?.cor || "#8e95b5",
-        receita: 0,
-        despesa: 0,
-      };
-      item[t.tipo] += Number(t.valor);
-      mapa.set(chave, item);
-    }
-    return Array.from(mapa.values()).sort(
-      (a, b) => b.receita + b.despesa - (a.receita + a.despesa)
-    );
-  }, [periodo, categorias]);
+  // Um relatório por tipo: despesas por categoria e receitas por categoria.
+  const porCategoria = useMemo(() => agruparPorCategoria(periodo, categorias, "despesa"), [periodo, categorias]);
+  const porCategoriaReceita = useMemo(() => agruparPorCategoria(periodo, categorias, "receita"), [periodo, categorias]);
+
+  // Valor guardado na poupança no período sai das receitas (a retirada volta como receita).
+  const guardadoNoPeriodo = useCallback(
+    (ano_: number, mes_: number | null) =>
+      filtroTipo === "despesa" || filtroCategoria
+        ? 0
+        : poupanca.movimentos
+          .filter((m) => {
+            if (m.tipo !== "deposito") return false;
+            const d = parseLocalDate(m.data);
+            return d.getFullYear() === ano_ && (mes_ === null || d.getMonth() === mes_);
+          })
+          .reduce((sum, m) => sum + Number(m.valor), 0),
+    [poupanca, filtroTipo, filtroCategoria]
+  );
 
   const porMes = useMemo(
     () =>
@@ -114,21 +147,25 @@ export default function Dashboard() {
           const d = parseLocalDate(t.data_vencimento);
           return d.getFullYear() === ano && d.getMonth() === i;
         });
-        const receita = doMes.filter((t) => t.tipo === "receita").reduce((a, t) => a + Number(t.valor), 0);
+        const receita =
+          doMes.filter((t) => t.tipo === "receita").reduce((a, t) => a + Number(t.valor), 0) -
+          guardadoNoPeriodo(ano, i);
         const despesa = doMes.filter((t) => t.tipo === "despesa").reduce((a, t) => a + Number(t.valor), 0);
         return { nome, receita, despesa, saldo: receita - despesa };
       }),
-    [filtradas, ano]
+    [filtradas, ano, guardadoNoPeriodo]
   );
 
-  const totalReceitas = periodo
+  const guardado = guardadoNoPeriodo(ano, visao === "anual" ? null : mes);
+
+  const totalReceitas = -guardado + periodo
     .filter((t) => t.tipo === "receita")
     .reduce((sum, t) => sum + Number(t.valor), 0);
   const totalDespesas = periodo
     .filter((t) => t.tipo === "despesa")
     .reduce((sum, t) => sum + Number(t.valor), 0);
   const soma = (lista: Transacao[]) => lista.reduce((sum, t) => sum + Number(t.valor), 0);
-  const recebido = soma(periodo.filter((t) => t.tipo === "receita" && t.is_paid));
+  const recebido = soma(periodo.filter((t) => t.tipo === "receita" && t.is_paid)) - guardado;
   const pago = soma(periodo.filter((t) => t.tipo === "despesa" && t.is_paid));
   const aReceber = totalReceitas - recebido;
   const aPagar = totalDespesas - pago;
@@ -144,6 +181,57 @@ export default function Dashboard() {
         parseLocalDate(b.data_vencimento).getTime() - parseLocalDate(a.data_vencimento).getTime()
     )
     .slice(0, 6);
+
+  function renderRelatorio(
+    tipo: "receita" | "despesa",
+    dados: { nome: string; cor: string; receita: number; despesa: number }[]
+  ) {
+    const plural = tipo === "despesa" ? "despesas" : "receitas";
+    const total = dados.reduce((t, c) => t + c[tipo], 0);
+    const maior = Math.max(...dados.map((c) => c[tipo]), 1);
+    const corBarra = tipo === "despesa" ? "bg-red-500" : "bg-emerald-500";
+    const corTexto =
+      tipo === "despesa"
+        ? "text-red-600 dark:text-red-400"
+        : "text-emerald-600 dark:text-emerald-400";
+    return (
+      <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+            Relatório {visao} de {plural} por categoria — {rotuloPeriodo}
+          </p>
+          {total > 0 && (
+            <span className={`text-sm font-semibold tabular-nums ${corTexto}`}>
+              {formatCurrency(total)}
+            </span>
+          )}
+        </div>
+        {dados.length === 0 ? (
+          <p className="text-sm text-zinc-400">Nenhuma {tipo} no período.</p>
+        ) : (
+          <div className="space-y-3">
+            {dados.map((c) => (
+              <div key={c.nome} className="space-y-1">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="inline-flex items-center gap-2 font-medium text-zinc-900 dark:text-zinc-50">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c.cor }} />
+                    {c.nome}
+                  </span>
+                  <span className={`text-xs tabular-nums ${corTexto}`}>
+                    {tipo === "despesa" ? "-" : "+"}
+                    {formatCurrency(c[tipo])}
+                  </span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-900">
+                  <div className={`h-full rounded-full ${corBarra}`} style={{ width: `${(c[tipo] / maior) * 100}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -237,7 +325,7 @@ export default function Dashboard() {
       ) : (
         <>
           {/* Saldos: o que já aconteceu x o que está previsto */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
               <p className="text-sm text-zinc-500 dark:text-zinc-400">Saldo atual</p>
               <p
@@ -266,6 +354,17 @@ export default function Dashboard() {
               </p>
               <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                 Se tudo for recebido e pago
+              </p>
+            </div>
+            <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">Poupança</p>
+              <p className="mt-1 text-2xl font-bold text-sky-600 dark:text-sky-400">
+                {formatCurrency(poupanca.saldo)}
+              </p>
+              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                {guardado > 0
+                  ? `Guardado no período: ${formatCurrency(guardado)} (fora das receitas)`
+                  : "Valor guardado, fora das receitas e despesas"}
               </p>
             </div>
           </div>
@@ -328,52 +427,10 @@ export default function Dashboard() {
             ))}
           </div>
 
-          {/* Relatório por categoria */}
-          <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
-            <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              Relatório {visao} por categoria — {rotuloPeriodo}
-            </p>
-            {porCategoria.length === 0 ? (
-              <p className="text-sm text-zinc-400">Nenhum lançamento no período.</p>
-            ) : (
-              <div className="space-y-3">
-                {porCategoria.map((c) => {
-                  const maior = Math.max(...porCategoria.map((x) => Math.max(x.receita, x.despesa)), 1);
-                  return (
-                    <div key={c.nome} className="space-y-1">
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="inline-flex items-center gap-2 font-medium text-zinc-900 dark:text-zinc-50">
-                          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c.cor }} />
-                          {c.nome}
-                        </span>
-                        <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                          {c.receita > 0 && (
-                            <span className="mr-3 text-emerald-600 dark:text-emerald-400">
-                              +{formatCurrency(c.receita)}
-                            </span>
-                          )}
-                          {c.despesa > 0 && (
-                            <span className="text-red-600 dark:text-red-400">
-                              -{formatCurrency(c.despesa)}
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                      {c.receita > 0 && (
-                        <div className="h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-900">
-                          <div className="h-full rounded-full bg-emerald-500" style={{ width: `${(c.receita / maior) * 100}%` }} />
-                        </div>
-                      )}
-                      {c.despesa > 0 && (
-                        <div className="h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-900">
-                          <div className="h-full rounded-full bg-red-500" style={{ width: `${(c.despesa / maior) * 100}%` }} />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+          {/* Relatórios por categoria: despesas e receitas em blocos separados */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {renderRelatorio("despesa", porCategoria)}
+            {renderRelatorio("receita", porCategoriaReceita)}
           </div>
 
           {/* Relatório anual: mês a mês */}
