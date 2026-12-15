@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { MESES } from "@/lib/meses";
+import PoupancaPanel from "./PoupancaPanel";
 import { formatDateBR, parseLocalDate, todayLocalISO } from "@/lib/dates";
 
 type Transacao = {
@@ -14,8 +15,11 @@ type Transacao = {
   is_paid: boolean;
   data_vencimento: string;
   data_pagamento: string | null;
+  categoria_id: string | null;
   origem_id?: string | null; // preenchido nas ocorrências geradas de uma recorrência
 };
+
+type Categoria = { id: string; nome: string; cor: string | null };
 
 const RECORRENCIAS = ["unica", "mensal", "semanal", "anual"];
 const RECORRENCIA_LABELS: Record<string, string> = {
@@ -31,6 +35,7 @@ const emptyForm = {
   recorrencia: "unica",
   data_vencimento: todayLocalISO(),
   is_paid: false,
+  categoria_id: "",
 };
 
 function formatCurrency(value: number) {
@@ -39,9 +44,11 @@ function formatCurrency(value: number) {
 
 export default function ReceitasPage() {
   const [receitas, setReceitas] = useState<Transacao[]>([]);
+  const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [showPoupanca, setShowPoupanca] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
@@ -55,9 +62,15 @@ export default function ReceitasPage() {
     setError("");
     try {
       // `ate` faz a API gerar as ocorrências recorrentes até o mês exibido
-      const res = await apiFetch(`/api/transacoes?ate=${ano}-${mes + 1}`);
+      const [res, catRes] = await Promise.all([
+        apiFetch(`/api/transacoes?ate=${ano}-${mes + 1}`),
+        apiFetch("/api/categorias"),
+      ]);
       const data = await res.json();
+      const catData = await catRes.json();
       if (!res.ok) throw new Error(data.error);
+      if (!catRes.ok) throw new Error(catData.error);
+      setCategorias(catData.categorias ?? []);
       const todas: Transacao[] = data.transacoes ?? [];
       setReceitas(todas.filter((t) => t.tipo === "receita"));
     } catch (err) {
@@ -89,6 +102,10 @@ export default function ReceitasPage() {
     [receitas, mes, ano]
   );
 
+  function categoriaOf(id: string | null) {
+    return categorias.find((c) => c.id === id) || null;
+  }
+
   function openNew() {
     setEditingId(null);
     setForm(emptyForm);
@@ -103,6 +120,7 @@ export default function ReceitasPage() {
       recorrencia: t.recorrencia,
       data_vencimento: t.data_vencimento.slice(0, 10),
       is_paid: t.is_paid,
+      categoria_id: t.categoria_id || "",
     });
     setShowForm(true);
   }
@@ -120,6 +138,7 @@ export default function ReceitasPage() {
         is_paid: form.is_paid,
         data_vencimento: form.data_vencimento,
         data_pagamento: form.is_paid ? todayLocalISO() : null,
+        categoria_id: form.categoria_id || null,
       };
       const res = await apiFetch(
         editingId ? `/api/transacoes/${editingId}` : "/api/transacoes",
@@ -208,6 +227,12 @@ export default function ReceitasPage() {
             ))}
           </select>
           <button
+            onClick={() => setShowPoupanca((v) => !v)}
+            className="rounded-lg border border-sky-300 px-4 py-2.5 text-sm font-semibold text-sky-700 transition-colors hover:bg-sky-50 dark:border-sky-700 dark:text-sky-400 dark:hover:bg-sky-950"
+          >
+            Poupança
+          </button>
+          <button
             onClick={openNew}
             className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700"
           >
@@ -223,6 +248,16 @@ export default function ReceitasPage() {
         <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400">
           {error}
         </div>
+      )}
+
+      {showPoupanca && (
+        <PoupancaPanel
+          key={`${ano}-${mes}`}
+          mes={mes}
+          ano={ano}
+          onClose={() => setShowPoupanca(false)}
+          onChanged={load}
+        />
       )}
 
       {showForm && (
@@ -286,6 +321,26 @@ export default function ReceitasPage() {
                 className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
               />
             </div>
+            <div>
+              <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                Categoria
+              </label>
+              <select
+                value={form.categoria_id}
+                onChange={(e) => setForm({ ...form, categoria_id: e.target.value })}
+                className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+              >
+                <option value="">Sem categoria</option>
+                {categorias.map((c) => (
+                  <option key={c.id} value={c.id}>{c.nome}</option>
+                ))}
+              </select>
+              {categorias.length === 0 && (
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  Crie categorias (Salário, Freelance, Aluguel…) em Categorias.
+                </p>
+              )}
+            </div>
             <div className="flex items-center gap-2 pt-6">
               <input
                 id="is_paid"
@@ -333,6 +388,7 @@ export default function ReceitasPage() {
               <tr>
                 <th className="w-10 px-5 py-3 font-medium">Recebida</th>
                 <th className="px-5 py-3 font-medium">Descrição</th>
+                <th className="px-5 py-3 font-medium">Categoria</th>
                 <th className="px-5 py-3 font-medium">Vencimento</th>
                 <th className="px-5 py-3 font-medium">Recorrência</th>
                 <th className="px-5 py-3 font-medium">Status</th>
@@ -354,6 +410,19 @@ export default function ReceitasPage() {
                   </td>
                   <td className="px-5 py-3 font-medium text-zinc-900 dark:text-zinc-50">
                     {r.descricao}
+                  </td>
+                  <td className="px-5 py-3">
+                    {categoriaOf(r.categoria_id) ? (
+                      <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: categoriaOf(r.categoria_id)?.cor || "#71717a" }}
+                        />
+                        {categoriaOf(r.categoria_id)?.nome}
+                      </span>
+                    ) : (
+                      <span className="text-zinc-400">—</span>
+                    )}
                   </td>
                   <td className="px-5 py-3 text-zinc-500 dark:text-zinc-400">
                     {formatDateBR(r.data_vencimento)}
